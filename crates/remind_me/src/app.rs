@@ -6,7 +6,7 @@ use gpui_kit::{
     base::{StyledExt, h_flex},
     component::{
         ActiveTheme, Sizable, Theme, TitleBar,
-        button::{Button, ButtonVariants},
+        button::{Button, ButtonGroup, ButtonVariants},
         progress::ProgressCircle,
     },
     div,
@@ -145,21 +145,38 @@ impl RemindMe {
                 let updater = self.updater.clone();
 
                 Some(
-                    Button::new("update_failed")
-                        .child(
-                            div()
-                                .text_size(px(11.0))
-                                .child(t!("update.title-bar-btn.failed.text")),
-                        )
+                    ButtonGroup::new("update_failed_btn_group")
                         .mr_4()
-                        .bg(theme.title_bar)
-                        .outline()
-                        .small()
-                        .on_click(move |_, _, cx| {
-                            // 失败后点击按钮重置状态，主要是为了隐藏此按钮
-                            updater.update(cx, |updater, cx| updater.reset(cx))
-                        })
-                        .tooltip(format!("{error}"))
+                        .child(
+                            Button::new("update_failed_msg_btn")
+                                .child(
+                                    div()
+                                        .text_size(px(11.0))
+                                        .child(t!("update.title-bar-btn.failed.text")),
+                                )
+                                .bg(theme.title_bar)
+                                .outline()
+                                .small()
+                                .on_click({
+                                    let updater = updater.clone();
+                                    move |_, _, cx| {
+                                        // 失败后点击按钮重置状态，主要是为了隐藏此按钮
+                                        updater.update(cx, |updater, cx| updater.reset(cx))
+                                    }
+                                })
+                                .tooltip(format!("{error}")),
+                        )
+                        .child(
+                            Button::new("update_failed_close_btn")
+                                .icon(IconName::X)
+                                .bg(theme.title_bar)
+                                .outline()
+                                .small()
+                                .cursor_pointer()
+                                .on_click(move |_, _, cx| {
+                                    updater.update(cx, |updater, cx| updater.reset(cx))
+                                }),
+                        )
                         .into_any_element(),
                 )
             }
