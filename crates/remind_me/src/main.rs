@@ -5,11 +5,10 @@ mod constants;
 
 use auto_update::{AutoUpdateConfig, AutoUpdater, InstallerConfig, semver::Version};
 use gpui_kit::{
-    App, AppContext, WindowBounds, WindowOptions,
+    App, AppContext, TaskExt, WindowBounds, WindowOptions,
     component::{Theme, TitleBar},
     px, size,
 };
-use log::error;
 use rust_i18n::t;
 use utils::locale::detect_locale;
 
@@ -88,14 +87,19 @@ fn main() {
                 ..Default::default()
             };
 
-            if let Err(e) = gpui_kit::open_window(options, cx, |window, cx| {
-                let app_name = t!("app.name");
-                window.set_window_title(&app_name);
-                Theme::sync_system_appearance(Some(window), cx);
-                cx.new(|cx| RemindMe::new(window, cx))
-            }) {
-                error!("failed to open window: {:?}", e);
-                cx.quit();
-            }
+            cx.spawn(async move |cx| {
+                cx.update(|cx| {
+                    gpui_kit::open_window(options, cx, |window, cx| {
+                        let app_name = t!("app.name");
+                        window.set_window_title(&app_name);
+                        Theme::sync_system_appearance(Some(window), cx);
+                        cx.new(|cx| RemindMe::new(window, cx))
+                    })
+                })
+                .await?;
+
+                anyhow::Ok(())
+            })
+            .detach_and_log_err(cx);
         });
 }
