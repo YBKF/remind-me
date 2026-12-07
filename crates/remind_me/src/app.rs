@@ -58,7 +58,7 @@ impl RemindMe {
                 let updater = self.updater.clone();
 
                 Some(
-                    Button::new("download_update")
+                    Button::new("download-update")
                         .child(
                             div()
                                 .child(t!("update.title-bar-btn.update-available.text"))
@@ -84,7 +84,7 @@ impl RemindMe {
                     .and_then(|p| p.fraction());
 
                 Some(
-                    Button::new("update_status")
+                    Button::new("update-status")
                         .cursor_pointer()
                         .child(
                             div()
@@ -93,7 +93,7 @@ impl RemindMe {
                                         .items_center()
                                         .gap_1()
                                         .child(
-                                            ProgressCircle::new("update_download_progress")
+                                            ProgressCircle::new("update-download-progress")
                                                 .value(fraction * 100.0)
                                                 .small(),
                                         )
@@ -120,7 +120,7 @@ impl RemindMe {
                 let updater = self.updater.clone();
 
                 Some(
-                    Button::new("install_update")
+                    Button::new("install-update")
                         .child(
                             div()
                                 .child(t!("update.title-bar-btn.downloaded.text"))
@@ -145,10 +145,10 @@ impl RemindMe {
                 let updater = self.updater.clone();
 
                 Some(
-                    ButtonGroup::new("update_failed_btn_group")
+                    ButtonGroup::new("update-failed-btn-group")
                         .mr_4()
                         .child(
-                            Button::new("update_failed_msg_btn")
+                            Button::new("update-failed-msg-btn")
                                 .child(
                                     div()
                                         .text_size(px(11.0))
@@ -167,7 +167,7 @@ impl RemindMe {
                                 .tooltip(format!("{error}")),
                         )
                         .child(
-                            Button::new("update_failed_close_btn")
+                            Button::new("update-failed-close-btn")
                                 .icon(IconName::X)
                                 .bg(theme.title_bar)
                                 .outline()
@@ -194,7 +194,7 @@ impl Render for RemindMe {
         let update_btn = self.update_actions(cx, &status);
 
         div()
-            .id("root_view")
+            .id("root-view")
             .role(Role::Window)
             .flex()
             .flex_col()
@@ -213,7 +213,7 @@ impl Render for RemindMe {
                                     cx.stop_propagation();
                                 })
                                 .child(
-                                    Button::new("app_menu_btn")
+                                    Button::new("app-menu-btn")
                                         .ghost()
                                         .icon(IconName::Menu)
                                         .small()
