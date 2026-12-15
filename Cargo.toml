@@ -13,7 +13,8 @@ auto_update = { path = "crates/auto_update" }
 bon = "3"
 chrono = "0.4"
 clap = { version = "4", features = ["derive"] }
-gpui-kit = { version = "0.13", features = ["gpui-fast"] }
+# gpui-fast 0.1.23 的 Windows 后端在窗口尚未显示时丢失首帧请求，导致窗口不再响应 notify/hover 重绘
+gpui-kit = "1"
 icalendar = { version = "0.17", features = ["chrono-tz", "parser", "recurrence"] }
 log = "0.4"
 minisign-verify = "0.2"
