@@ -71,17 +71,14 @@ pub(crate) fn download_and_verify(
 
     let response = download_job.client.get(&download_job.url).call()?;
     let status = response.status();
-    if !(200..300).contains(&status) {
+    if !status.is_success() {
         return Err(AutoUpdateError::Http {
-            status,
+            status: status.as_u16(),
             url: download_job.url.clone(),
         });
     }
 
-    let total = response
-        .header("content-length")
-        .and_then(|value| value.parse::<u64>().ok())
-        .filter(|total| *total > 0);
+    let total = response.body().content_length().filter(|total| *total > 0);
 
     let written = write_body(
         response,
@@ -117,14 +114,14 @@ pub(crate) fn download_and_verify(
 /// 把 `response` 的响应体写入 `part_path`，按 1% 或 100ms 的间隔向
 /// `progress_sender` 上报进度
 fn write_body(
-    response: ureq::Response,
+    response: ureq::http::Response<ureq::Body>,
     part_path: &Path,
     total: Option<u64>,
     progress_sender: &ProgressSender,
     cancel: &AtomicBool,
 ) -> Result<(), AutoUpdateError> {
     let mut file = File::create(part_path)?;
-    let mut body = response.into_reader();
+    let mut body = response.into_body().into_reader();
     let mut buffer = [0u8; 64 * 1024];
     let mut downloaded = 0u64;
     let mut last_report = Instant::now();
@@ -325,7 +322,7 @@ mod tests {
 
     fn test_job(url: String, dir: &Path) -> DownloadJob {
         DownloadJob {
-            client: ureq::AgentBuilder::new().build(),
+            client: ureq::Agent::new_with_defaults(),
             url,
             part_path: dir.join("Setup.exe.part"),
             final_path: dir.join("Setup.exe"),

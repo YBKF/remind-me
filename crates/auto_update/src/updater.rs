@@ -509,13 +509,15 @@ fn fetch_manifest(
 fn request_manifest(agent: &ureq::Agent, url: &str) -> Result<ReleaseManifest, AutoUpdateError> {
     let response = agent.get(url).call()?;
     let status = response.status();
-    if !(200..300).contains(&status) {
+    if !status.is_success() {
         return Err(AutoUpdateError::Http {
-            status,
+            status: status.as_u16(),
             url: url.to_owned(),
         });
     }
-    Ok(serde_json::from_reader(response.into_reader())?)
+    Ok(serde_json::from_reader(
+        response.into_body().into_reader(),
+    )?)
 }
 
 /// 从 `release_manifest` 中取 `platform` 的产物

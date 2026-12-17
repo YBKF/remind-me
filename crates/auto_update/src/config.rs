@@ -104,11 +104,12 @@ impl AutoUpdateConfig {
         if let Some(agent) = &self.agent {
             return agent.clone();
         }
-        ureq::AgentBuilder::new()
+        let config = ureq::Agent::config_builder()
             .user_agent(&self.user_agent)
-            .timeout_connect(self.timeout.min(Duration::from_secs(15)))
-            .timeout_read(self.timeout)
-            .build()
+            .timeout_connect(Some(self.timeout.min(Duration::from_secs(15))))
+            .timeout_per_read(Some(self.timeout))
+            .build();
+        ureq::Agent::new_with_config(config)
     }
 }
 
