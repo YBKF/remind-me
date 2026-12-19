@@ -1,5 +1,8 @@
-use auto_update::{AutoUpdateConfig, AutoUpdater, InstallerConfig, semver::Version};
-use gpui_kit::App;
+use auto_update::{
+    AutoUpdateConfig, AutoUpdateError, AutoUpdater, InstallerConfig, semver::Version,
+};
+use gpui_kit::{App, SharedString};
+use rust_i18n::t;
 
 use crate::constants::{UPDATE_HELPER, UPDATE_MANIFEST_URL, UPDATE_PUBLIC_KEY};
 
@@ -42,4 +45,30 @@ pub fn init_auto_update(cx: &mut App) {
         .build();
 
     AutoUpdater::init(cx, config);
+}
+
+/// 把更新错误映射为当前语言的界面文案
+pub fn error_message(error: &AutoUpdateError) -> SharedString {
+    let message = match error {
+        AutoUpdateError::Network(_) => t!("update.error.network"),
+        AutoUpdateError::Http { .. } => t!("update.error.server"),
+        AutoUpdateError::Manifest(_) | AutoUpdateError::Version { .. } => {
+            t!("update.error.update-info")
+        }
+        AutoUpdateError::PlatformUnavailable { .. } => t!("update.error.platform"),
+        AutoUpdateError::MissingSignature(_) | AutoUpdateError::Signature(_) => {
+            t!("update.error.verification")
+        }
+        AutoUpdateError::Io(_) | AutoUpdateError::PackageNotFound(_) => {
+            t!("update.error.package")
+        }
+        AutoUpdateError::Cancelled => t!("update.error.cancelled"),
+        AutoUpdateError::NoUpdateAvailable | AutoUpdateError::NoPackage => {
+            t!("update.error.no-update")
+        }
+        AutoUpdateError::Busy => t!("update.error.busy"),
+        AutoUpdateError::NoInstallerConfigured => t!("update.error.no-installer"),
+        _ => t!("update.error.unknown"),
+    };
+    SharedString::from(message.into_owned())
 }

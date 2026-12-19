@@ -9,3 +9,6 @@ RWQXsZM6b6buuUKt4VRLIH6izpgcHeNV4/nB5OZzV4JReZFYS+MHIVQ8";
 
 /// 安装助手的存放路径，在安装时已由安装包安装至 `tools` 目录
 pub const UPDATE_HELPER: &str = "tools/auto_update_helper.exe";
+
+/// 标题栏使用的产品名，固定英文以配合 light 字体渲染
+pub const APP_WORDMARK: &str = "Remind Me";

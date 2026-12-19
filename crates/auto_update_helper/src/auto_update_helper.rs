@@ -8,12 +8,12 @@
 use std::{
     io::Write,
     path::{Path, PathBuf},
-    process::Command,
     time::Duration,
 };
 
 use anyhow::{Context as _, Result};
 use clap::Parser;
+use utils::command::new_command;
 
 /// 安装失败时的诊断日志，写在安装包所在目录
 const LOG_FILE: &str = "auto_update_helper.log";
@@ -87,7 +87,7 @@ fn main() -> Result<()> {
 ///
 /// 返回安装包是否以退出码 0 结束
 fn run_installer(args: &Args) -> Result<bool> {
-    let exit_status = Command::new(&args.installer_path)
+    let exit_status = new_command(&args.installer_path)
         .args(&args.installer_args)
         .status()
         .with_context(|| format!("cannot run {}", args.installer_path.display()))?;
@@ -101,7 +101,7 @@ fn run_installer(args: &Args) -> Result<bool> {
 
 /// 启动 `relaunch`，工作目录设为它所在目录
 fn relaunch_app(relaunch: &Path) -> Result<()> {
-    let mut command = Command::new(relaunch);
+    let mut command = new_command(relaunch);
     if let Some(dir) = relaunch.parent() {
         command.current_dir(dir);
     }
@@ -128,7 +128,8 @@ fn wait_for_exit(pid: u32, timeout: Duration) {
         if handle.is_null() {
             return;
         }
-        WaitForSingleObject(handle, timeout.as_millis() as u32);
+        let timeout_ms = timeout.as_millis().min(u128::from(u32::MAX)) as u32;
+        WaitForSingleObject(handle, timeout_ms);
         CloseHandle(handle);
     }
 }
@@ -155,4 +156,36 @@ fn log_line(installer_path: &Path, message: &str) {
         return;
     };
     let _ = file.write_all(line.as_bytes());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_installer_args_after_double_dash() {
+        let args = Args::try_parse_from([
+            "auto_update_helper",
+            "--installer-path",
+            "Setup.exe",
+            "--relaunch",
+            "app.exe",
+            "--wait-pid",
+            "42",
+            "--auto-remove",
+            "--",
+            "/SILENT",
+            "/CURRENTUSER",
+        ])
+        .unwrap();
+
+        assert_eq!(args.installer_path, PathBuf::from("Setup.exe"));
+        assert_eq!(args.relaunch, Some(PathBuf::from("app.exe")));
+        assert_eq!(args.wait_pid, Some(42));
+        assert!(args.auto_remove);
+        assert_eq!(
+            args.installer_args,
+            vec!["/SILENT".to_owned(), "/CURRENTUSER".to_owned()]
+        );
+    }
 }

@@ -22,6 +22,7 @@ use crate::AutoUpdateError;
 
 /// 远端发布的版本清单
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ReleaseManifest {
     /// 版本号，允许带 `v` 前缀
     pub version: String,
@@ -38,6 +39,7 @@ pub struct ReleaseManifest {
 
 /// 某个平台对应的更新产物
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ReleaseAsset {
     /// 安装包下载地址
     pub url: String,

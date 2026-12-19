@@ -4,3 +4,8 @@ app:
     en: Remind Me
     zh-CN: 提醒我
     zh-TW: 提醒我
+  menu:
+    accessibility:
+      en: Menu
+      zh-CN: 菜单
+      zh-TW: 選單

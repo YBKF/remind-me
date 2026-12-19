@@ -17,7 +17,13 @@ use crate::app::RemindMe;
 rust_i18n::i18n!("../../locales", fallback = "en");
 
 fn main() {
-    tracing_subscriber::fmt::init();
+    // gpui-component 启动时故意解析不存在的字体探测回退，gpui 会把这次预期失败记为 WARN
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "info,gpui::text_system=error".into()),
+        )
+        .init();
 
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
@@ -43,18 +49,11 @@ fn main() {
                 ..Default::default()
             };
 
-            cx.spawn(async move |cx| {
-                cx.update(|cx| {
-                    gpui_kit::open_window(options, cx, |window, cx| {
-                        let app_name = t!("app.name");
-                        window.set_window_title(&app_name);
-                        Theme::sync_system_appearance(Some(window), cx);
-                        cx.new(|cx| RemindMe::new(window, cx))
-                    })
-                })
-                .await?;
-
-                anyhow::Ok(())
+            gpui_kit::open_window(options, cx, |window, cx| {
+                let app_name = t!("app.name");
+                window.set_window_title(&app_name);
+                Theme::sync_system_appearance(Some(window), cx);
+                cx.new(|cx| RemindMe::new(window, cx))
             })
             .detach_and_log_err(cx);
         });

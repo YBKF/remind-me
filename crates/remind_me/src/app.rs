@@ -1,19 +1,20 @@
 use auto_update::{AutoUpdateEvent, AutoUpdateStatus, AutoUpdater};
 use gpui_kit::{
-    Entity, InteractiveElement, ParentElement, Render, Role, StatefulInteractiveElement, Styled,
-    Subscription, Window,
+    AnyElement, Div, ElementId, Entity, InteractiveElement, ParentElement, Render, Role,
+    SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
     assets::IconName,
     base::{StyledExt, h_flex},
     component::{
-        ActiveTheme, Sizable, Theme, TitleBar,
+        Sizable, Theme, TitleBar,
         button::{Button, ButtonGroup, ButtonVariants},
         progress::ProgressCircle,
     },
     div,
     prelude::{Context, IntoElement},
-    px,
 };
 use rust_i18n::t;
+
+use crate::{constants::APP_WORDMARK, update};
 
 pub struct RemindMe {
     /// 系统明暗外观变化时同步主题。持有订阅，丢弃即取消。
@@ -46,96 +47,79 @@ impl RemindMe {
     }
 
     /// 当前状态对应的操作按钮，下载与安装都由用户点击触发
-    fn update_actions(
-        &self,
-        cx: &Context<Self>,
-        status: &AutoUpdateStatus,
-    ) -> Option<impl IntoElement> {
-        let theme = cx.theme();
-
+    fn update_actions(&self, cx: &Context<Self>, status: &AutoUpdateStatus) -> Option<AnyElement> {
         match status {
             AutoUpdateStatus::UpdateAvailable { .. } => {
                 let updater = self.updater.clone();
+                let label = t!("update.title-bar-btn.update-available.text").to_string();
 
                 Some(
-                    Button::new("download-update")
-                        .child(
-                            div()
-                                .child(t!("update.title-bar-btn.update-available.text"))
-                                .text_size(px(11.0)),
-                        )
-                        .cursor_pointer()
-                        .mr_4()
-                        .bg(theme.title_bar)
-                        .outline()
-                        .small()
+                    title_bar_button("download-update")
+                        .accessibility_label(label.clone())
+                        .child(title_bar_text(label))
                         .on_click(move |_, _, cx| {
-                            let _ = updater.update(cx, |updater, cx| updater.download_update(cx));
+                            let result =
+                                updater.update(cx, |updater, cx| updater.download_update(cx));
+                            if let Err(error) = result {
+                                updater.update(cx, |updater, cx| updater.report_failure(error, cx));
+                            }
                         })
                         .into_any_element(),
                 )
             }
             AutoUpdateStatus::Downloading { version } => {
                 let updater = self.updater.clone();
-                let percent = self
+                let fraction = self
                     .updater
                     .read(cx)
                     .download_progress()
-                    .and_then(|p| p.fraction());
+                    .and_then(|progress| progress.fraction());
+                let percent = fraction.map(|fraction| (fraction * 100.0).round() as u8);
 
                 Some(
-                    Button::new("update-status")
-                        .cursor_pointer()
-                        .child(
-                            div()
-                                .child(match percent {
-                                    Some(fraction) => h_flex()
-                                        .items_center()
-                                        .gap_1()
-                                        .child(
-                                            ProgressCircle::new("update-download-progress")
-                                                .value(fraction * 100.0)
-                                                .small(),
-                                        )
-                                        .child(format!("{}%", (fraction * 100.0) as u8)),
-                                    None => div().child(t!(
-                                        "update.title-bar-btn.downloading.text",
-                                        version = version
-                                    )),
-                                })
-                                .text_size(px(11.0)),
+                    title_bar_button("update-status")
+                        .accessibility_label(
+                            t!("update.title-bar-btn.downloading.text", version = version)
+                                .to_string(),
                         )
-                        .mr_4()
-                        .bg(theme.title_bar)
-                        .outline()
-                        .small()
+                        .tooltip(t!("update.title-bar-btn.downloading.tooltip.cancel").to_string())
+                        .child(match (fraction, percent) {
+                            (Some(fraction), Some(percent)) => h_flex()
+                                .items_center()
+                                .gap_1()
+                                .child(
+                                    ProgressCircle::new("update-download-progress")
+                                        .value(fraction * 100.0)
+                                        .small(),
+                                )
+                                .child(title_bar_text(format!("{percent}%"))),
+                            _ => title_bar_text(
+                                t!("update.title-bar-btn.downloading.text", version = version)
+                                    .to_string(),
+                            ),
+                        })
                         .on_click(move |_, _, cx| {
                             updater.update(cx, |updater, cx| updater.cancel(cx));
                         })
-                        .tooltip("点击取消下载")
                         .into_any_element(),
                 )
             }
             AutoUpdateStatus::Downloaded { .. } => {
                 let updater = self.updater.clone();
+                let label = t!("update.title-bar-btn.downloaded.text").to_string();
 
                 Some(
-                    Button::new("install-update")
-                        .child(
-                            div()
-                                .child(t!("update.title-bar-btn.downloaded.text"))
-                                .text_size(px(11.0)),
-                        )
-                        .cursor_pointer()
-                        .mr_4()
-                        .bg(theme.title_bar)
-                        .outline()
-                        .small()
+                    title_bar_button("install-update")
+                        .accessibility_label(label.clone())
+                        .child(title_bar_text(label))
                         .on_click(move |_, _, cx| {
-                            let installed =
-                                updater.update(cx, |updater, cx| updater.install_update(cx));
-                            if installed.is_ok() {
-                                cx.quit();
+                            match updater.update(cx, |updater, cx| updater.install_update(cx)) {
+                                Ok(()) => cx.quit(),
+                                Err(error) => {
+                                    updater.update(cx, |updater, cx| {
+                                        updater.report_failure(error, cx)
+                                    });
+                                }
                             }
                         })
                         .into_any_element(),
@@ -143,49 +127,51 @@ impl RemindMe {
             }
             AutoUpdateStatus::Failed { error } => {
                 let updater = self.updater.clone();
+                let label = t!("update.title-bar-btn.failed.text").to_string();
 
                 Some(
                     ButtonGroup::new("update-failed-btn-group")
-                        .mr_4()
                         .child(
-                            Button::new("update-failed-msg-btn")
-                                .child(
-                                    div()
-                                        .text_size(px(11.0))
-                                        .child(t!("update.title-bar-btn.failed.text")),
-                                )
-                                .bg(theme.title_bar)
-                                .outline()
-                                .small()
+                            title_bar_button("update-failed-msg-btn")
+                                .accessibility_label(label.clone())
+                                .child(title_bar_text(label))
+                                .tooltip(update::error_message(error))
                                 .on_click({
                                     let updater = updater.clone();
                                     move |_, _, cx| {
-                                        // 失败后点击按钮重置状态，主要是为了隐藏此按钮
-                                        updater.update(cx, |updater, cx| updater.reset(cx))
+                                        updater.update(cx, |updater, cx| updater.reset(cx));
                                     }
-                                })
-                                .tooltip(format!("{error}")),
+                                }),
                         )
                         .child(
-                            Button::new("update-failed-close-btn")
+                            title_bar_button("update-failed-close-btn")
                                 .icon(IconName::X)
-                                .bg(theme.title_bar)
-                                .outline()
-                                .small()
-                                .cursor_pointer()
+                                .accessibility_label(
+                                    t!("update.title-bar-btn.failed.tooltip.dismiss").to_string(),
+                                )
+                                .tooltip(
+                                    t!("update.title-bar-btn.failed.tooltip.dismiss").to_string(),
+                                )
                                 .on_click(move |_, _, cx| {
-                                    updater.update(cx, |updater, cx| updater.reset(cx))
+                                    updater.update(cx, |updater, cx| updater.reset(cx));
                                 }),
                         )
                         .into_any_element(),
                 )
             }
-            AutoUpdateStatus::Idle
-            | AutoUpdateStatus::Checking
-            | AutoUpdateStatus::UpToDate { .. }
-            | AutoUpdateStatus::Installing { .. } => None,
+            _ => None,
         }
     }
+}
+
+/// 标题栏更新按钮的统一外观
+fn title_bar_button(id: impl Into<ElementId>) -> Button {
+    Button::new(id).outline().small()
+}
+
+/// Button 内置 label 的字号跟随 Size，改用子元素单独设置标题栏文字字号
+fn title_bar_text(text: impl Into<SharedString>) -> Div {
+    div().text_xs().child(text.into())
 }
 
 impl Render for RemindMe {
@@ -206,6 +192,7 @@ impl Render for RemindMe {
                         .grid()
                         .grid_cols(3)
                         .items_center()
+                        .p_1()
                         .child(
                             h_flex()
                                 .items_center()
@@ -217,25 +204,26 @@ impl Render for RemindMe {
                                         .ghost()
                                         .icon(IconName::Menu)
                                         .small()
-                                        .cursor_pointer(),
+                                        .accessibility_label(
+                                            t!("app.menu.accessibility").to_string(),
+                                        ),
                                 ),
                         )
                         .child(
                             h_flex()
                                 .justify_center()
-                                .text_size(px(12.0))
+                                .text_xs()
                                 .font_light()
-                                .child(t!("app.name", locale = "en")), // 为了字体美观性而使用了英文（英文更适配 light 字体）
+                                .child(APP_WORDMARK),
                         )
                         .child(
                             h_flex()
                                 .justify_end()
                                 .gap_2()
-                                .mt_0p5()
                                 .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| {
                                     cx.stop_propagation()
                                 })
-                                .children(update_btn.into_iter()),
+                                .children(update_btn),
                         ),
                 ),
             )

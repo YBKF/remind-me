@@ -1,24 +1,78 @@
 _version: 2
-
 update:
   title-bar-btn:
     update-available:
       text:
-        zh-CN: "发现新版本，点击下载"
-        zh-TW: "發現新版本，點擊下載"
-        en: "New version available"
+        zh-CN: "下载更新"
+        zh-TW: "下載更新"
+        en: "Download update"
     downloading:
       text:
         zh-CN: "正在下载 v{version}…"
         zh-TW: "正在下載 v{version}…"
         en: "Downloading v{version}…"
+      tooltip:
+        cancel:
+          zh-CN: "取消下载"
+          zh-TW: "取消下載"
+          en: "Cancel download"
     downloaded:
       text:
-        zh-CN: "点击重启应用以更新"
-        zh-TW: "點擊重啟應用以更新"
-        en: "Click to restart to update"
+        zh-CN: "重启并更新"
+        zh-TW: "重啟並更新"
+        en: "Restart and update"
     failed:
       text:
-        zh-CN: "检查更新失败"
-        zh-TW: "檢查更新失敗"
-        en: "Check for updates failed"
+        zh-CN: "更新失败"
+        zh-TW: "更新失敗"
+        en: "Update failed"
+      tooltip:
+        dismiss:
+          zh-CN: "隐藏更新信息"
+          zh-TW: "隱藏更新資訊"
+          en: "Hide update status"
+  error:
+    network:
+      zh-CN: "网络连接失败，请检查网络后重试。"
+      zh-TW: "網路連線失敗，請檢查網路後重試。"
+      en: "Network connection failed. Check your connection and try again."
+    server:
+      zh-CN: "更新服务器返回错误，请稍后重试。"
+      zh-TW: "更新伺服器回傳錯誤，請稍後重試。"
+      en: "The update server returned an error. Try again later."
+    update-info:
+      zh-CN: "更新信息无效，请稍后重试。"
+      zh-TW: "更新資訊無效，請稍後重試。"
+      en: "The update information is invalid. Try again later."
+    platform:
+      zh-CN: "当前平台没有可用的更新。"
+      zh-TW: "目前平台沒有可用的更新。"
+      en: "No update is available for this platform."
+    verification:
+      zh-CN: "安装包校验失败，请稍后重试。"
+      zh-TW: "安裝包驗證失敗，請稍後重試。"
+      en: "Update package verification failed. Try again later."
+    package:
+      zh-CN: "无法读取更新安装包。"
+      zh-TW: "無法讀取更新安裝包。"
+      en: "Could not access the update package."
+    cancelled:
+      zh-CN: "下载已取消。"
+      zh-TW: "下載已取消。"
+      en: "Download cancelled."
+    no-update:
+      zh-CN: "没有可用的更新。"
+      zh-TW: "沒有可用的更新。"
+      en: "No update is available."
+    busy:
+      zh-CN: "已有更新任务正在进行。"
+      zh-TW: "已有更新工作正在進行。"
+      en: "Another update task is already running."
+    no-installer:
+      zh-CN: "未配置更新安装方式。"
+      zh-TW: "未設定更新安裝方式。"
+      en: "No update installer is configured."
+    unknown:
+      zh-CN: "更新失败，请稍后重试。"
+      zh-TW: "更新失敗，請稍後重試。"
+      en: "Update failed. Try again later."

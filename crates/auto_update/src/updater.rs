@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 
-use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Global};
+use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Global, Task};
 use semver::Version;
 use tracing::{info, warn};
 
@@ -23,6 +23,7 @@ use crate::{
 
 /// 可用的更新
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct AvailableUpdate {
     /// 远端版本
     pub version: Version,
@@ -41,6 +42,7 @@ pub struct AvailableUpdate {
 /// 只表达生命周期；下载进度用 [`AutoUpdater::download_progress`] 或
 /// [`AutoUpdateEvent::Progress`] 读取
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub enum AutoUpdateStatus {
     /// 尚未检查，或已被重置
     Idle,
@@ -71,9 +73,7 @@ impl PartialEq for AutoUpdateStatus {
             (Self::Downloading { version: a }, Self::Downloading { version: b }) => a == b,
             (Self::Downloaded { version: a }, Self::Downloaded { version: b }) => a == b,
             (Self::Installing { version: a }, Self::Installing { version: b }) => a == b,
-            (Self::Failed { error: a }, Self::Failed { error: b }) => {
-                a.to_string() == b.to_string()
-            }
+            (Self::Failed { error: a }, Self::Failed { error: b }) => Arc::ptr_eq(a, b),
             _ => false,
         }
     }
@@ -91,6 +91,7 @@ impl AutoUpdateStatus {
 
 /// 更新器事件
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum AutoUpdateEvent {
     /// 状态变化
     StatusChanged(AutoUpdateStatus),
@@ -123,6 +124,12 @@ pub struct AutoUpdater {
     cancel: Option<Arc<AtomicBool>>,
     /// 待退出时安装的包，`on_app_quit` 回调在实体释放后仍需读取
     pending: Arc<Mutex<Option<Package>>>,
+    /// 进行中检查任务的句柄，随实体释放取消
+    check_task: Option<Task<()>>,
+    /// 进行中下载任务的句柄，随实体释放取消
+    download_task: Option<Task<()>>,
+    /// 当前操作代号，重置或取消后让迟到的任务结果失效
+    generation: u64,
 }
 
 impl AutoUpdater {
@@ -170,6 +177,9 @@ impl AutoUpdater {
                 package: None,
                 cancel: None,
                 pending,
+                check_task: None,
+                download_task: None,
+                generation: 0,
             };
             if check_on_start && let Err(error) = updater.check_for_update(cx) {
                 warn!(%error, "initial update check failed");
@@ -234,6 +244,7 @@ impl AutoUpdater {
 
         self.available_update = None;
         self.download_progress = None;
+        let generation = self.next_generation();
         self.set_status(AutoUpdateStatus::Checking, cx);
 
         let agent = self.agent.clone();
@@ -242,7 +253,7 @@ impl AutoUpdater {
         let retries = self.config.retries;
         let current_version = self.config.current_version.clone();
 
-        cx.spawn(async move |this, cx| {
+        let check_task = cx.spawn(async move |this, cx| {
             let current_version_for_task = current_version.clone();
             let result = cx
                 .background_executor()
@@ -253,11 +264,13 @@ impl AutoUpdater {
                 .await;
 
             this.update(cx, |updater, cx| {
-                updater.apply_check_result(result, current_version, cx)
+                if updater.is_operation_current(generation) {
+                    updater.apply_check_result(result, current_version, cx);
+                }
             })
             .ok();
-        })
-        .detach();
+        });
+        self.check_task = Some(check_task);
 
         Ok(())
     }
@@ -292,6 +305,7 @@ impl AutoUpdater {
         self.cancel = Some(cancel.clone());
         self.download_progress = Some(DownloadProgress::default());
         let version = available_update.version.clone();
+        let generation = self.next_generation();
         self.set_status(
             AutoUpdateStatus::Downloading {
                 version: version.clone(),
@@ -299,7 +313,7 @@ impl AutoUpdater {
             cx,
         );
 
-        cx.spawn(async move |this, cx| {
+        let download_task = cx.spawn(async move |this, cx| {
             let (progress_sender, progress_receiver) =
                 smol::channel::unbounded::<DownloadProgress>();
             let task = cx.background_executor().spawn(async move {
@@ -307,21 +321,31 @@ impl AutoUpdater {
             });
 
             while let Ok(progress) = progress_receiver.recv().await {
-                this.update(cx, |updater, cx| {
-                    updater.download_progress = Some(progress);
-                    cx.emit(AutoUpdateEvent::Progress(progress));
-                    cx.notify();
-                })
-                .ok();
+                let current = this
+                    .update(cx, |updater, cx| {
+                        if !updater.is_operation_current(generation) {
+                            return false;
+                        }
+                        updater.download_progress = Some(progress);
+                        cx.emit(AutoUpdateEvent::Progress(progress));
+                        cx.notify();
+                        true
+                    })
+                    .unwrap_or(false);
+                if !current {
+                    break;
+                }
             }
 
             let result = task.await;
             this.update(cx, |updater, cx| {
-                updater.apply_download_result(result, version, cx)
+                if updater.is_operation_current(generation) {
+                    updater.apply_download_result(result, version, cx);
+                }
             })
             .ok();
-        })
-        .detach();
+        });
+        self.download_task = Some(download_task);
 
         Ok(())
     }
@@ -365,10 +389,8 @@ impl AutoUpdater {
     ///
     /// 后台任务在下一个检查点退出并删除半成品
     pub fn cancel(&mut self, cx: &mut Context<Self>) {
-        if let Some(cancel) = &self.cancel {
-            cancel.store(true, Ordering::Relaxed);
-        }
         if let AutoUpdateStatus::Downloading { version } = self.status.clone() {
+            self.invalidate_pending();
             self.download_progress = None;
             self.set_status(AutoUpdateStatus::UpdateAvailable { version }, cx);
         }
@@ -376,12 +398,17 @@ impl AutoUpdater {
 
     /// 清空状态与已下载的安装包，`status` 回到 [`AutoUpdateStatus::Idle`]
     pub fn reset(&mut self, cx: &mut Context<Self>) {
+        self.invalidate_pending();
         self.available_update = None;
         self.download_progress = None;
-        self.cancel = None;
         *self.pending.lock().unwrap() = None;
         self.discard_package();
         self.set_status(AutoUpdateStatus::Idle, cx);
+    }
+
+    /// 把 `error` 设为失败状态并通知监听者
+    pub fn report_failure(&mut self, error: AutoUpdateError, cx: &mut Context<Self>) {
+        self.fail(error, cx);
     }
 
     /// 应用检查结果，`current_version` 用于 [`AutoUpdateStatus::UpToDate`]
@@ -463,6 +490,27 @@ impl AutoUpdater {
         }
     }
 
+    /// 开始新一轮异步操作并返回当前操作代号
+    fn next_generation(&mut self) -> u64 {
+        self.generation = self.generation.wrapping_add(1);
+        self.generation
+    }
+
+    /// 判断 `generation` 对应的任务结果是否仍然有效
+    fn is_operation_current(&self, generation: u64) -> bool {
+        self.generation == generation
+    }
+
+    /// 作废进行中的异步任务结果，并取消正在执行的下载
+    fn invalidate_pending(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+        if let Some(cancel) = self.cancel.take() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        self.check_task = None;
+        self.download_task = None;
+    }
+
     fn fail(&mut self, error: AutoUpdateError, cx: &mut Context<Self>) {
         warn!(%error, "update failed");
         self.set_status(
@@ -515,9 +563,7 @@ fn request_manifest(agent: &ureq::Agent, url: &str) -> Result<ReleaseManifest, A
             url: url.to_owned(),
         });
     }
-    Ok(serde_json::from_reader(
-        response.into_body().into_reader(),
-    )?)
+    Ok(serde_json::from_reader(response.into_body().into_reader())?)
 }
 
 /// 从 `release_manifest` 中取 `platform` 的产物
@@ -547,4 +593,85 @@ fn resolve_update(
         download_url: release_asset.url.clone(),
         signature: release_asset.signature.clone(),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::AutoUpdateConfig;
+
+    fn test_updater() -> AutoUpdater {
+        let config = AutoUpdateConfig::builder()
+            .current_version(Version::new(1, 0, 0))
+            .manifest_url("https://example.com/version.json")
+            .build();
+        let agent = config.build_agent();
+        AutoUpdater {
+            config,
+            agent,
+            status: AutoUpdateStatus::Idle,
+            available_update: None,
+            download_progress: None,
+            package: None,
+            cancel: None,
+            pending: Arc::new(Mutex::new(None)),
+            check_task: None,
+            download_task: None,
+            generation: 0,
+        }
+    }
+
+    #[test]
+    fn invalidating_pending_rejects_stale_generation() {
+        let mut updater = test_updater();
+        let generation = updater.next_generation();
+        assert!(updater.is_operation_current(generation));
+
+        let cancel = Arc::new(AtomicBool::new(false));
+        updater.cancel = Some(cancel.clone());
+        updater.invalidate_pending();
+
+        assert!(!updater.is_operation_current(generation));
+        assert!(updater.cancel.is_none());
+        assert!(cancel.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn failed_statuses_compare_by_error_identity() {
+        let error = Arc::new(AutoUpdateError::Busy);
+        assert_eq!(
+            AutoUpdateStatus::Failed {
+                error: error.clone()
+            },
+            AutoUpdateStatus::Failed { error }
+        );
+        assert_ne!(
+            AutoUpdateStatus::Failed {
+                error: Arc::new(AutoUpdateError::Busy)
+            },
+            AutoUpdateStatus::Failed {
+                error: Arc::new(AutoUpdateError::Busy)
+            }
+        );
+    }
+
+    #[test]
+    fn busy_status_covers_active_operations() {
+        let version = Version::new(1, 0, 0);
+        assert!(AutoUpdateStatus::Checking.is_busy());
+        assert!(
+            AutoUpdateStatus::Downloading {
+                version: version.clone()
+            }
+            .is_busy()
+        );
+        assert!(
+            AutoUpdateStatus::Installing {
+                version: version.clone()
+            }
+            .is_busy()
+        );
+        assert!(!AutoUpdateStatus::Idle.is_busy());
+        assert!(!AutoUpdateStatus::UpdateAvailable { version }.is_busy());
+    }
 }

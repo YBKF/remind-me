@@ -12,6 +12,7 @@ path = "src/auto_update_helper.rs"
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
+utils.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true

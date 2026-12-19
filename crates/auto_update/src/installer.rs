@@ -40,15 +40,14 @@ impl InstallScope {
     /// 安装到自定义目录时只能依赖可写性探测，可能判断错误，此时应当用
     /// `InstallerConfig` 的 `per_user_args` 或 `per_machine_args` 显式指定参数
     pub fn detect() -> Self {
-        if let Ok(exe) = std::env::current_exe()
-            && let Some(scope) = scope_from_roots(&exe, &known_roots())
+        let exe = std::env::current_exe().ok();
+        if let Some(exe) = &exe
+            && let Some(scope) = scope_from_roots(exe, &known_roots())
         {
             return scope;
         }
 
-        let dir = std::env::current_exe()
-            .ok()
-            .and_then(|exe| exe.parent().map(Path::to_path_buf));
+        let dir = exe.and_then(|exe| exe.parent().map(Path::to_path_buf));
         match dir {
             Some(dir) if dir_writable(&dir) => Self::PerUser,
             _ => Self::PerMachine,
@@ -340,9 +339,13 @@ fn scope_from_roots(exe: &Path, roots: &[(PathBuf, InstallScope)]) -> Option<Ins
 
 #[cfg(windows)]
 fn path_starts_with(path: &Path, root: &Path) -> bool {
-    let path = PathBuf::from(path.to_string_lossy().to_lowercase());
-    let root = PathBuf::from(root.to_string_lossy().to_lowercase());
-    path.starts_with(&root)
+    let mut path_components = path.components();
+    root.components().all(|root_component| {
+        path_components.next().is_some_and(|path_component| {
+            path_component.as_os_str().to_string_lossy().to_lowercase()
+                == root_component.as_os_str().to_string_lossy().to_lowercase()
+        })
+    })
 }
 
 #[cfg(not(windows))]

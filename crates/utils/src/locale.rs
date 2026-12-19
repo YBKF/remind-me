@@ -61,8 +61,18 @@ pub fn resolve_locale(tag: &str, available: &[String]) -> Option<String> {
 /// `available` 由调用方给出（如 `rust_i18n::available_locales!()` 的结果）：
 /// 该宏展开为 `crate::_rust_i18n_available_locales()`，只能在初始化了 `rust_i18n::i18n!` 的 crate 里使用。
 pub fn detect_locale(available: &[String], fallback: &str) -> String {
-    sys_locale::get_locales()
-        .find_map(|tag| resolve_locale(&tag, available))
+    detect_locale_from(sys_locale::get_locales(), available, fallback)
+}
+
+/// 从 `locales` 中取第一个受支持的语言，都匹配不上时用 `fallback`。
+pub fn detect_locale_from<I, S>(locales: I, available: &[String], fallback: &str) -> String
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    locales
+        .into_iter()
+        .find_map(|tag| resolve_locale(tag.as_ref(), available))
         .unwrap_or_else(|| fallback.to_string())
 }
 
@@ -105,6 +115,23 @@ mod tests {
     }
 
     #[test]
+    fn resolves_script_and_region_when_exact_locale_missing() {
+        let available = vec!["en".to_string(), "zh-CN".to_string(), "zh-TW".to_string()];
+        assert_eq!(
+            resolve_locale("zh-Hans-CN", &available),
+            Some("zh-CN".to_string())
+        );
+        assert_eq!(
+            resolve_locale("zh-Hant-HK", &available),
+            Some("zh-TW".to_string())
+        );
+        assert_eq!(
+            resolve_locale("zh-SG", &available),
+            Some("zh-CN".to_string())
+        );
+    }
+
+    #[test]
     fn detect_locale_use_first_match() {
         let available = vec![
             "en".to_string(),
@@ -114,14 +141,21 @@ mod tests {
             "zh-TW".to_string(),
             "zh-HK".to_string(),
         ];
-        assert_eq!(detect_locale(&available, "en"), "en".to_string());
+        assert_eq!(
+            detect_locale_from(["zh-CN", "en-US"], &available, "en"),
+            "zh-CN".to_string()
+        );
+        assert_eq!(
+            detect_locale_from(std::iter::empty::<&str>(), &available, "en"),
+            "en".to_string()
+        );
     }
 
     #[test]
     fn detect_unknown_locale_should_fallback() {
-        let unknown_locale = ["unknown".to_string()];
+        let available = vec!["en".to_string()];
         assert_eq!(
-            detect_locale(&unknown_locale, "en"),
+            detect_locale_from(["unknown"], &available, "en"),
             "en".to_string()
         );
     }

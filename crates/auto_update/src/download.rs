@@ -20,6 +20,7 @@ use crate::AutoUpdateError;
 ///
 /// `DownloadProgress::default()` 的 `downloaded` 为 0，`total` 为 `None`
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct DownloadProgress {
     /// 已下载字节数
     pub downloaded: u64,
